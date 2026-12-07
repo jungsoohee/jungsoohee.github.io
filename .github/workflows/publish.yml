@@ -4,17 +4,12 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/configure-pages@v5
       - name: Copy portfolio and original-resolution images
         run: |
           python3 - <<'PY'
@@ -48,7 +43,21 @@ jobs:
           with ThreadPoolExecutor(max_workers=8) as executor:
               list(executor.map(copy_image, images))
           PY
-      - uses: actions/upload-pages-artifact@v4
-        with:
-          path: public
-      - uses: actions/deploy-pages@v4
+      - name: Save static files to the publishing branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin portfolio-pages >/dev/null; then
+            git fetch origin portfolio-pages
+            git switch -c portfolio-pages FETCH_HEAD
+          else
+            git switch --orphan portfolio-pages
+          fi
+          mv public/* .
+          rmdir public
+          touch .nojekyll
+          git add -- .nojekyll index.html SooHee.html artwork-*.webp lyrics-*.webp
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish portfolio pages and original images'
+            git push origin HEAD:portfolio-pages
+          fi
