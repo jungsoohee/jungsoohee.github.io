@@ -1,0 +1,54 @@
+name: Publish portfolio
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/configure-pages@v5
+      - name: Copy portfolio and original-resolution images
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
+          import re
+          import shutil
+          import subprocess
+
+          output = Path('public')
+          output.mkdir()
+          for page in ('index.html', 'SooHee.html'):
+              shutil.copyfile(page, output / page)
+
+          html = Path('index.html').read_text()
+          images = sorted(set(re.findall(r'(?:artwork|lyrics)-[a-z0-9-]+[.]webp', html)))
+          if len(images) != 144:
+              raise ValueError(f'Expected 144 images, found {len(images)}')
+
+          def copy_image(filename):
+              relative = filename.replace('-', '/', 1)
+              url = 'https://soohee-bookshelf.marineblossom8.chatgpt.site/' + relative
+              destination = output / filename
+              subprocess.run(['curl', '--fail', '--silent', '--show-error', '--retry', '3',
+                              '--max-time', '45', '-o', str(destination), url], check=True)
+              with destination.open('rb') as image:
+                  header = image.read(12)
+              if header[:4] != b'RIFF' or header[8:] != b'WEBP':
+                  raise ValueError(f'Invalid WebP: {relative}')
+
+          with ThreadPoolExecutor(max_workers=8) as executor:
+              list(executor.map(copy_image, images))
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
